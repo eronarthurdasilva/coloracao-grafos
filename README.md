@@ -21,8 +21,10 @@ coloracao-grafos/
 │   ├── exp2_qualidade.py      # heurística x ótimo (razão de cores)
 │   ├── exp3_escalabilidade.py # heurísticas em grafos grandes
 │   └── gerar_graficos.py      # CSV -> PNG + tabelas-resumo
-├── testes/test_algoritmos.py  # testes de corretude
+├── testes/                    # testes de corretude e do resumo de qualidade
 ├── resultados/                # CSVs e gráficos gerados (saída)
+│   └── completa-2026-11-26/   # rodada usada no artigo
+├── relatorio/                 # artigo em LaTeX (modelo SBC) e PDF
 ├── main.py                    # demonstração com um grafo
 └── requirements.txt
 ```
@@ -63,14 +65,23 @@ do computador). Com `--rapido` levam menos de 1 minuto cada.
 
 | Seção do relatório        | Onde está                                                         |
 |---------------------------|-------------------------------------------------------------------|
-| Fundamentação (verificação em P) | `validacao.py`                                             |
+| Fundamentação (verificação polinomial, pertinência a NP) | `validacao.py`                      |
 | Metodologia (algoritmos)  | `heuristicas.py`, `exatos.py`, `limites.py`                       |
 | Metodologia (massa de teste) | `geradores.py` + parâmetros no topo de cada `exp*.py`          |
-| Resultados                | `resultados/resumo_exp*.csv` e `resultados/*.png`                 |
-| Anexos (código-fonte)     | toda a pasta `coloracao/`, `experimentos/`, `main.py`             |
+| Resultados                | CSVs e figuras de `resultados/completa-2026-11-26/`                 |
+| Anexo A (código-fonte)    | este repositório; o anexo resume a organização e os comandos      |
 
 ## Reprodutibilidade
 
 Todos os grafos aleatórios usam sementes fixas: rodar de novo gera as mesmas
-instâncias. Os **tempos** variam de máquina para máquina — cite no relatório a
-configuração do computador usado.
+instâncias. Os **tempos** variam de máquina para máquina. O ambiente da rodada
+usada no artigo está descrito em
+[`resultados/completa-2026-11-26/README.md`](resultados/completa-2026-11-26/README.md).
+
+## Artigo e resultados
+
+O artigo está em [`relatorio/artigo.pdf`](relatorio/artigo.pdf), com fonte em [`relatorio/artigo.tex`](relatorio/artigo.tex). Para compilar, a partir de `relatorio/`, use `latexmk -pdf artigo.tex`.
+
+As tabelas e figuras do artigo vêm da rodada completa arquivada em [`resultados/completa-2026-11-26/`](resultados/completa-2026-11-26/README.md). Esse README descreve a grade, o ambiente e como recalcular cada tabela a partir dos CSVs. Os scripts de experimento gravam na raiz de `resultados/`, de modo que uma nova execução não sobrescreve a rodada arquivada.
+
+Cada experimento valida as soluções fora do trecho cronometrado: `coloracao/validacao.py` confere a coloração e, nos métodos exatos, o número de cores declarado. O resumo do experimento 2 calcula razões e acertos apenas sobre referências com ótimo certificado, comportamento verificado em `testes/test_qualidade.py`.

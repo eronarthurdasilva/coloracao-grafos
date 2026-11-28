@@ -20,6 +20,7 @@ import matplotlib
 matplotlib.use("Agg")  # backend sem janela: salva direto em arquivo
 import matplotlib.pyplot as plt
 import pandas as pd
+from matplotlib.ticker import FuncFormatter
 
 from ._comum import PASTA_RESULTADOS
 
@@ -27,6 +28,21 @@ CORES_ALG = {
     "Backtracking": "#d62728", "DSATUR-B&B": "#1f77b4",
     "Guloso": "#ff7f0e", "Welsh-Powell": "#2ca02c", "DSATUR": "#9467bd",
 }
+
+# Marcador e traço por algoritmo: as curvas continuam distinguíveis em escala de cinza.
+ESTILO_ALG = {
+    "Backtracking": dict(marker="o", linestyle="-"), "DSATUR-B&B": dict(marker="s", linestyle="--"),
+    "Guloso": dict(marker="s", linestyle="--"), "Welsh-Powell": dict(marker="^", linestyle=":"),
+    "DSATUR": dict(marker="o", linestyle="-"),
+}
+
+
+def _dec(valor) -> str:
+    """Número com vírgula decimal, como no texto do artigo."""
+    return f"{valor:g}".replace(".", ",")
+
+
+VIRGULA = FuncFormatter(lambda valor, _: _dec(valor))
 
 
 def _ler(nome: str):
@@ -38,6 +54,11 @@ def _ler(nome: str):
 
 
 def _salvar(fig, nome: str) -> None:
+    for eixo in fig.axes:  # o nome no CSV usa hífen; o texto do artigo usa travessão
+        legenda = eixo.get_legend()
+        if legenda is not None:
+            for texto in legenda.get_texts():
+                texto.set_text(texto.get_text().replace("Welsh-Powell", "Welsh–Powell"))
     fig.tight_layout()
     fig.savefig(os.path.join(PASTA_RESULTADOS, nome), dpi=160)
     plt.close(fig)
@@ -60,7 +81,7 @@ def graficos_exp1(df: pd.DataFrame) -> None:
     # métricas -> (coluna, rótulo do eixo y, escala log?, nome do arquivo)
     painel = [
         ("tempo_s", "Tempo médio (s)", True, "exp1_tempo.png"),
-        ("nos", "Nós visitados (média)", True, "exp1_nos.png"),
+        ("nos", "Nós visitados (média)", False, "exp1_nos.png"),
         ("otimo", "Instâncias resolvidas com prova de ótimo (%)", False, "exp1_resolvidas.png"),
     ]
     for coluna, rotulo, log, arquivo in painel:
@@ -71,7 +92,7 @@ def graficos_exp1(df: pd.DataFrame) -> None:
                 serie = sub.groupby("n")[coluna].mean()
                 if coluna == "otimo":
                     serie = serie * 100
-                eixo.plot(serie.index, serie.values, marker="o", label=alg, color=CORES_ALG.get(alg))
+                eixo.plot(serie.index, serie.values, label=alg, color=CORES_ALG.get(alg), **ESTILO_ALG.get(alg, {"marker": "o"}))
                 if coluna != "otimo":
                     # marca com "X" os pontos em que ALGUMA execução estourou o
                     # limite de tempo (a média está "achatada" pelo limite)
@@ -80,9 +101,12 @@ def graficos_exp1(df: pd.DataFrame) -> None:
                     eixo.scatter(estouro, serie.loc[estouro], marker="X", s=130,
                                  color="black", zorder=5,
                                  label="estourou o limite de tempo" if alg == "Backtracking" else None)
-            eixo.set_title(f"Densidade p = {p}")
+            eixo.set_title(f"Densidade p = {_dec(p)}")
             eixo.set_xlabel("Número de vértices (n)")
-            if log:
+            if coluna == "nos":
+                # Os limites iniciais podem certificar o ótimo com zero nós.
+                eixo.set_yscale("symlog", linthresh=1)
+            elif log:
                 eixo.set_yscale("log")
             eixo.grid(alpha=0.3)
         eixos[0][0].set_ylabel(rotulo)
@@ -95,51 +119,47 @@ def graficos_exp2(df: pd.DataFrame) -> None:
     """Qualidade das heurísticas: razão cores/referência."""
     heur = df[df["algoritmo"].isin(["Guloso", "Welsh-Powell", "DSATUR"])].copy()
 
-    # --- resumo em tabela ---
+    certificada = heur["ref_otima"].eq(1)
+    heur["razao_otimo"] = (heur["cores"] / heur["referencia"]).where(certificada)
+    heur["acerto"] = certificada & heur["cores"].eq(heur["referencia"])
     resumo = (heur.groupby(["familia", "n", "p", "algoritmo"])
-                  .agg(razao_media=("razao", "mean"), razao_max=("razao", "max"),
-                       cores_media=("cores", "mean"), ref_media=("referencia", "mean"),
-                       pct_otimo=("razao", lambda s: 100 * (s <= 1.0).mean()),
-                       tempo_medio_s=("tempo_s", "mean"))
-                  .round(4).reset_index())
-    resumo.to_csv(os.path.join(PASTA_RESULTADOS, "resumo_exp2.csv"), index=False)
+                  .agg(instancias=("cores", "size"), certificadas=("razao_otimo", "count"),
+                       otimos_atingidos=("acerto", "sum"), razao_media=("razao_otimo", "mean"),
+                       razao_max=("razao_otimo", "max"), cores_media=("cores", "mean"),
+                       ref_media=("referencia", "mean"), tempo_medio_s=("tempo_s", "mean")))
+    resumo["sem_prova"] = resumo["instancias"] - resumo["certificadas"]
+    denominador = resumo["certificadas"].where(resumo["certificadas"] > 0)
+    resumo["pct_otimo"] = 100 * resumo["otimos_atingidos"] / denominador
+    resumo.round(6).to_csv(os.path.join(PASTA_RESULTADOS, "resumo_exp2.csv"))
 
-    # --- gráfico 1: razão média por densidade (grafos aleatórios) ---
-    alea = heur[heur["familia"] == "aleatorio"]
-    if not alea.empty:
-        tabela = alea.groupby(["p", "algoritmo"])["razao"].mean().unstack("algoritmo")
+    provadas = heur[certificada]
+    aleatorias = provadas[provadas["familia"] == "aleatorio"]
+    for dados, grupo, metrica, arquivo in (
+        (aleatorias, "p", "razao_otimo", "exp2_razao_densidade.png"),
+        (provadas, "familia", "razao_otimo", "exp2_razao_familia.png"),
+        (provadas, "familia", "acerto", "exp2_pct_otimo.png"),
+    ):
         fig, eixo = plt.subplots(figsize=(7, 4.2))
-        tabela.plot(kind="bar", ax=eixo, color=[CORES_ALG[c] for c in tabela.columns])
-        eixo.axhline(1.0, color="black", lw=1, ls="--")
-        eixo.set_ylabel("Razão  cores / referência  (1.0 = ótimo)")
-        eixo.set_xlabel("Densidade p (grafos aleatórios)")
-        eixo.set_ylim(0.9, max(1.1, tabela.values.max() * 1.05))
-        eixo.set_xticklabels([str(p) for p in tabela.index], rotation=0)
-        eixo.grid(axis="y", alpha=0.3)
-        _salvar(fig, "exp2_razao_densidade.png")
-
-    # --- gráfico 2: razão média por família (todas) ---
-    tabela = heur.groupby(["familia", "algoritmo"])["razao"].mean().unstack("algoritmo")
-    fig, eixo = plt.subplots(figsize=(7, 4.2))
-    tabela.plot(kind="bar", ax=eixo, color=[CORES_ALG[c] for c in tabela.columns])
-    eixo.axhline(1.0, color="black", lw=1, ls="--")
-    eixo.set_ylabel("Razão  cores / referência  (1.0 = ótimo)")
-    eixo.set_xlabel("Família de grafos")
-    eixo.set_ylim(0.9, max(1.1, tabela.values.max() * 1.05))
-    eixo.set_xticklabels(tabela.index, rotation=0)
-    eixo.grid(axis="y", alpha=0.3)
-    _salvar(fig, "exp2_razao_familia.png")
-
-    # --- gráfico 3: % de instâncias em que a heurística acertou o ótimo ---
-    pct = heur.groupby(["familia", "algoritmo"])["razao"].apply(lambda s: 100 * (s <= 1.0).mean())
-    pct = pct.unstack("algoritmo")
-    fig, eixo = plt.subplots(figsize=(7, 4.2))
-    pct.plot(kind="bar", ax=eixo, color=[CORES_ALG[c] for c in pct.columns])
-    eixo.set_ylabel("Instâncias em que atingiu a referência (%)")
-    eixo.set_xlabel("Família de grafos")
-    eixo.set_xticklabels(pct.index, rotation=0)
-    eixo.grid(axis="y", alpha=0.3)
-    _salvar(fig, "exp2_pct_otimo.png")
+        if dados.empty:
+            eixo.set_axis_off()
+            eixo.text(0.5, 0.5, "Sem referências certificadas neste recorte",
+                      ha="center", va="center", transform=eixo.transAxes)
+        else:
+            tabela = dados.groupby([grupo, "algoritmo"])[metrica].mean().unstack()
+            if grupo == "p":
+                tabela.index = [_dec(p) for p in tabela.index]
+            if metrica == "acerto":
+                tabela *= 100
+                eixo.set_ylabel("Ótimos atingidos nas instâncias certificadas (%)")
+                eixo.set_ylim(0, 105)
+            else:
+                eixo.set_ylabel("Média de cores / ótimo certificado")
+                eixo.axhline(1, color="black", lw=1, ls="--")
+            tabela.plot.bar(ax=eixo, color=[CORES_ALG[c] for c in tabela], rot=0)
+            eixo.set_xlabel("Probabilidade de aresta p" if grupo == "p" else "Família de grafos")
+            eixo.yaxis.set_major_formatter(VIRGULA)
+            eixo.grid(axis="y", alpha=0.3)
+        _salvar(fig, arquivo)
 
 
 # ----------------------------------------------------------------------
@@ -158,9 +178,9 @@ def graficos_exp3(df: pd.DataFrame) -> None:
     for eixo, p in zip(eixos[0], densidades):
         for alg, sub in df[df["p"] == p].groupby("algoritmo"):
             serie = sub.groupby("n")["tempo_s"].mean()
-            eixo.plot(serie.index, serie.values, marker="o", label=alg, color=CORES_ALG.get(alg))
+            eixo.plot(serie.index, serie.values, label=alg, color=CORES_ALG.get(alg), **ESTILO_ALG.get(alg, {"marker": "o"}))
         eixo.set_xscale("log"); eixo.set_yscale("log")
-        eixo.set_title(f"Densidade p = {p}")
+        eixo.set_title(f"Densidade p = {_dec(p)}")
         eixo.set_xlabel("n (escala log)"); eixo.grid(alpha=0.3, which="both")
     eixos[0][0].set_ylabel("Tempo médio (s, escala log)")
     eixos[0][-1].legend()
@@ -175,8 +195,8 @@ def graficos_exp3(df: pd.DataFrame) -> None:
                           label="faixa [clique, Δ+1]")
         for alg, sub in sub_p.groupby("algoritmo"):
             serie = sub.groupby("n")["cores"].mean()
-            eixo.plot(serie.index, serie.values, marker="o", label=alg, color=CORES_ALG.get(alg))
-        eixo.set_title(f"Densidade p = {p}")
+            eixo.plot(serie.index, serie.values, label=alg, color=CORES_ALG.get(alg), **ESTILO_ALG.get(alg, {"marker": "o"}))
+        eixo.set_title(f"Densidade p = {_dec(p)}")
         eixo.set_xlabel("Número de vértices (n)"); eixo.grid(alpha=0.3)
     eixos[0][0].set_ylabel("Cores usadas (média)")
     eixos[0][-1].legend()

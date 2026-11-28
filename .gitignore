@@ -1,0 +1,14 @@
+# Ambientes e caches do Python
+.venv/
+__pycache__/
+*.py[cod]
+
+# Auxiliares do LaTeX (relatorio/)
+*.aux
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.log
+*.out
+*.synctex.gz

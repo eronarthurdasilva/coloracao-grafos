@@ -15,7 +15,7 @@ Como funciona:
                                   (então a razão pode estar subestimada;
                                   guardamos esse fato na coluna ref_otima).
   - Roda as 3 heurísticas e calcula a razão  cores_heurística / referência.
-    Razão 1.00 = ótimo. Razão 1.20 = 20% mais cores que o mínimo.
+    Com referência certificada, razão 1 indica ótimo e 1.20 indica 20% de excesso.
 
 Uso (na raiz do projeto):
     python -m experimentos.exp2_qualidade
@@ -32,6 +32,8 @@ from coloracao import geradores
 from coloracao.exatos import dsatur_branch_and_bound
 from coloracao.heuristicas import HEURISTICAS
 from coloracao.medicao import cronometrar
+
+from coloracao.validacao import validar_e_contar
 
 from ._comum import salvar_csv
 
@@ -69,6 +71,8 @@ def main() -> None:
     for familia, n, p, semente, g in instancias(args.rapido):
         # referência: algoritmo exato (com limite de tempo)
         ref, t_ref = cronometrar(dsatur_branch_and_bound, g, limite_tempo=limite)
+        contexto = f"{familia}, n={n}, p={p}, semente={semente}"
+        validar_e_contar(g, ref.cores, f"DSATUR-B&B, {contexto}", ref.num_cores)
         linhas.append({
             "familia": familia, "n": n, "p": p, "semente": semente,
             "algoritmo": "DSATUR-B&B", "cores": ref.num_cores, "tempo_s": round(t_ref, 6),
@@ -77,7 +81,9 @@ def main() -> None:
         # heurísticas
         for nome, h in HEURISTICAS.items():
             cores, t = cronometrar(h, g)
-            k = len(set(cores))
+            k = validar_e_contar(g, cores, f"{nome}, {contexto}")
+            if ref.otimo and k < ref.num_cores:
+                raise ValueError(f"{nome}, {contexto}: solução abaixo do ótimo declarado")
             linhas.append({
                 "familia": familia, "n": n, "p": p, "semente": semente,
                 "algoritmo": nome, "cores": k, "tempo_s": round(t, 6),

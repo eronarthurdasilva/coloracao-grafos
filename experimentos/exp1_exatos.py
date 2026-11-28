@@ -29,6 +29,8 @@ from coloracao import geradores
 from coloracao.exatos import EXATOS
 from coloracao.medicao import cronometrar
 
+from coloracao.validacao import validar_e_contar
+
 from ._comum import salvar_csv
 
 COLUNAS = ["algoritmo", "n", "p", "semente", "arestas", "cores", "otimo", "nos", "tempo_s"]
@@ -58,6 +60,7 @@ def main() -> None:
                 for semente in sementes:
                     g = geradores.aleatorio(n, p, semente)
                     r, t = cronometrar(EXATOS[nome], g, limite_tempo=limite)
+                    validar_e_contar(g, r.cores, f"{nome}, n={n}, p={p}, semente={semente}", r.num_cores)
                     estouros += (not r.otimo)
                     linhas.append({
                         "algoritmo": nome, "n": n, "p": p, "semente": semente,

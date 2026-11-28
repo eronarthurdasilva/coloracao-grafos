@@ -28,7 +28,8 @@ from coloracao import geradores
 from coloracao.heuristicas import HEURISTICAS
 from coloracao.limites import limite_inferior, limite_superior_grau
 from coloracao.medicao import cronometrar
-from coloracao.validacao import coloracao_valida
+
+from coloracao.validacao import validar_e_contar
 
 from ._comum import salvar_csv
 
@@ -54,10 +55,10 @@ def main() -> None:
                 lb, ub = limite_inferior(g), limite_superior_grau(g)
                 for nome, h in HEURISTICAS.items():
                     cores, t = cronometrar(h, g)
-                    assert coloracao_valida(g, cores), f"{nome} gerou coloração inválida!"
+                    k = validar_e_contar(g, cores, f"{nome}, n={n}, p={p}, semente={semente}")
                     linhas.append({
                         "algoritmo": nome, "n": n, "p": p, "semente": semente,
-                        "arestas": g.m, "cores": len(set(cores)), "tempo_s": round(t, 6),
+                        "arestas": g.m, "cores": k, "tempo_s": round(t, 6),
                         "limite_inf": lb, "limite_sup": ub,
                     })
             print(f"p={p} n={n:>4} ok", flush=True)

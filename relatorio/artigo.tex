@@ -1,0 +1,301 @@
+\documentclass[12pt]{article}
+\usepackage{sbc-template}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[brazilian]{babel}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,tabularx}
+\setlength{\heavyrulewidth}{\lightrulewidth}
+\usepackage{graphicx}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\DeclareUnicodeCharacter{0394}{\ensuremath{\Delta}}
+\usepackage{url}
+\usepackage{fvextra}
+\raggedbottom
+\setlength{\emergencystretch}{1.5em}
+\floatname{algorithm}{Algoritmo}
+\renewcommand{\algorithmicrequire}{\textbf{Entrada:}}
+\renewcommand{\algorithmicensure}{\textbf{Saída:}}
+\algrenewcommand\algorithmicif{\textbf{se}}
+\algrenewcommand\algorithmicthen{\textbf{então}}
+\algrenewcommand\algorithmicfor{\textbf{para}}
+\algrenewcommand\algorithmicdo{\textbf{faça}}
+\algrenewcommand\algorithmicend{\textbf{fim}}
+\algrenewcommand\algorithmicreturn{\textbf{retorne}}
+\algrenewcommand\algorithmicprocedure{\textbf{procedimento}}
+\algrenewtext{EndIf}{\textbf{fim se}}
+\algrenewtext{EndFor}{\textbf{fim para}}
+\algrenewtext{EndProcedure}{\textbf{fim procedimento}}
+\newcommand{\NP}{\mathsf{NP}}
+\newcommand{\Pclass}{\mathsf{P}}
+
+\title{Coloração de grafos: custo da prova de otimalidade e qualidade de três heurísticas}
+\author{Eron Arthur da Silva\inst{1}, Rafael Felipe Silva Pereira\inst{1}\\ Rodrigo Albuquerque Rocha\inst{1}}
+\address{Pontifícia Universidade Católica de Minas Gerais (PUC Minas)\\
+Engenharia de Computação -- Belo Horizonte -- MG -- Brasil\\
+Projeto e Análise de Algoritmos -- TP2, 2026/2
+% E-mails: preencher a linha abaixo e retirar o sinal de comentário.
+% \email{eron@..., rafael@..., rodrigo@...}
+}
+\begin{document}
+\maketitle
+\begin{abstract}
+This paper studies the vertex coloring problem, outlines the classical reduction from 3-SAT that establishes its NP-completeness, and compares two exact algorithms with three greedy heuristics. Across 65 random graphs tested by both exact methods with a five-second search budget, saturation-based branch and bound certified all optima and sequential backtracking certified 44. On 140 graphs with certified optima, DSATUR matched the optimum 71 times, compared with 22 for Welsh--Powell and three for sequential greedy coloring. On graphs with 1,000 vertices and edge probability 0.5, DSATUR used ten fewer colors on average than sequential greedy coloring, with median runtimes of 81.1 and 18.1 milliseconds.
+\end{abstract}
+\begin{resumo}
+Este trabalho estuda o problema da coloração de vértices, descreve a redução clássica a partir de 3-SAT que estabelece sua NP-completude e compara dois algoritmos exatos com três heurísticas gulosas. Nos 65 grafos aleatórios em que ambas as buscas exatas foram executadas com prazo de cinco segundos, o método com poda e ordenação por saturação certificou todos os ótimos e o backtracking sequencial certificou 44. Nas 140 instâncias com ótimo certificado, DSATUR atingiu o mínimo 71 vezes, Welsh--Powell 22 e o guloso sequencial três. Nos grafos de 1.000 vértices com probabilidade de aresta de 0,5, DSATUR economizou dez cores em média em relação ao guloso, com tempos medianos de 81,1 e 18,1 milissegundos.
+\end{resumo}
+
+\section{Introdução}
+Ao montar uma grade de provas, duas disciplinas que compartilham alunos precisam ocupar horários distintos. Quantos períodos bastam para acomodar todos os conflitos? A coloração de vértices permite formular essa pergunta e verificar se uma grade proposta é viável.
+
+Mesmo com apenas três cores, decidir se um grafo admite coloração própria é NP-completo \cite{garey1976simplified}. Este trabalho investiga o custo de certificar o número mínimo de cores e a qualidade das soluções que se obtêm quando se dispensa essa prova. Foram implementados um backtracking sequencial e um \emph{branch and bound} guiado por DSATUR como métodos exatos, e as heurísticas gulosa sequencial, Welsh--Powell e DSATUR como métodos construtivos.
+
+As perguntas experimentais são três: até que tamanho cada método exato certifica o ótimo dentro de um prazo fixo, quanto as heurísticas se afastam do ótimo quando ele é conhecido e como tempo e número de cores crescem com a entrada. A Seção~\ref{sec:fund} define o problema, demonstra sua NP-completude, distingue heurísticas de algoritmos de aproximação e revisa os algoritmos da literatura. A Seção~\ref{sec:metodo} descreve as implementações e o desenho experimental. As Seções~\ref{sec:resultados} e~\ref{sec:analise} apresentam e discutem os resultados, e a Seção~\ref{sec:conclusao} conclui.
+
+\section{Fundamentação teórica}\label{sec:fund}
+
+\subsection{Definição do problema}
+Seja $G=(V,E)$ um grafo simples não dirigido, com $n=|V|$ e $m=|E|$. Uma $k$-coloração própria é uma função $c:V\to\{1,\ldots,k\}$ tal que $c(u)\ne c(v)$ para toda aresta $uv\in E$. Cada classe $c^{-1}(i)$ é um conjunto independente, de modo que uma $k$-coloração equivale a uma partição de $V$ em $k$ conjuntos independentes. O menor $k$ admissível é o número cromático $\chi(G)$.
+
+O problema aparece em duas formas. Na de otimização, pede-se $\chi(G)$ e uma coloração que o atinja. Na de decisão, \textsc{Coloração}, a entrada é um par $(G,k)$ e a pergunta é se $\chi(G)\le k$. Para $n\ge 1$, uma busca binária sobre $k$ entre $1$ e $n$ calcula o valor de $\chi(G)$ com $O(\log n)$ consultas à decisão \cite[Problema~34-3(b)]{cormen2012}.
+
+Dois limites simples orientam os algoritmos. Toda clique de $G$ exige cores distintas, logo $\chi(G)\ge\omega(G)$, em que $\omega(G)$ é o tamanho da maior clique. Por outro lado, um vértice tem no máximo $\Delta$ vizinhos, em que $\Delta$ é o grau máximo; portanto qualquer coloração gulosa usa no máximo $\Delta+1$ cores \cite[Problema~B-1(c)]{cormen2012}.
+
+\subsection{Importância e aplicações}\label{sec:aplicacoes}
+Na elaboração de horários, cada prova é um vértice e cada par de provas com alunos em comum forma uma aresta. Uma cor representa um período. Se a única restrição é evitar provas simultâneas para o mesmo aluno, $\chi(G)$ é o menor número de períodos necessários. Essa aplicação motivou a ordenação por grau avaliada neste trabalho \cite{welsh1967} e abre a lista de problemas de escalonamento resolvidos por coloração em \cite{leighton1979}.
+
+Na alocação de registradores, os vértices representam valores intermediários de um programa. Dois valores que precisam ser preservados ao mesmo tempo devem ocupar registradores distintos e, por isso, são ligados por uma aresta. Uma $k$-coloração atribui um registrador a cada valor usando até $k$ registradores \cite{chaitin1981}.
+
+\subsection{Classes de complexidade}
+As definições a seguir seguem \cite[cap.~34]{cormen2012}. A classe $\Pclass$ reúne os problemas de decisão resolvíveis em tempo $O(t^c)$, em que $t$ é o tamanho da entrada e $c$ é uma constante. A classe $\NP$ reúne aqueles cujas instâncias positivas admitem um certificado de tamanho polinomial verificável em tempo polinomial. Vale $\Pclass\subseteq\NP$, e a igualdade é uma questão em aberto. Um problema $A$ é redutível em tempo polinomial a $B$ ($A\le_P B$) se existe uma função $f$, calculável em tempo polinomial, tal que $x$ é instância positiva de $A$ se e somente se $f(x)$ é instância positiva de $B$. Assim, um algoritmo para $B$ também resolve $A$. Um problema $B$ é NP-difícil se $A\le_P B$ para todo $A\in\NP$, e NP-completo se, além disso, $B\in\NP$.
+
+O teorema de Cook estabelece a NP-completude da satisfatibilidade booleana \cite{cook1971}. A restrição a fórmulas com três literais por cláusula, \textsc{3-SAT}, também é NP-completa \cite[cap.~34]{cormen2012} e serve de ponto de partida para a redução a seguir.
+
+\subsection{NP-completude da coloração}\label{sec:npc}
+\emph{Pertinência a NP.} O certificado de uma instância positiva $(G,k)$ é o vetor de cores. O verificador confere que cada cor está em $\{1,\ldots,k\}$ e percorre as arestas procurando extremos de mesma cor, em tempo $O(n+m)$. No código, basta verificar se a coloração é própria e usa até $k$ rótulos distintos, pois os rótulos podem ser renomeados (Anexo~\ref{sec:anexo}).
+
+\emph{NP-dificuldade.} O número cromático, com $k$ dado na entrada, consta da lista original de problemas NP-completos, com redução a partir de \textsc{3-SAT} \cite{karp1972}. A redução descrita aqui prova um resultado mais forte: o problema continua NP-completo com $k=3$ fixo. Reduções desse tipo aparecem em \cite{garey1976simplified}; a construção a seguir segue \cite[Problema~34-3]{cormen2012}. Seja $\phi$ uma fórmula em forma normal conjuntiva com variáveis $x_1,\ldots,x_\ell$ e cláusulas $C_1,\ldots,C_q$ de três literais. O grafo $G_\phi$ tem:
+\begin{itemize}
+\item um triângulo de vértices especiais $V$, $F$ e $B$, que recebem três cores distintas e nomeiam as cores ``verdadeiro'', ``falso'' e ``base'';
+\item para cada variável, um triângulo $\{x_i,\neg x_i,B\}$, que obriga $x_i$ e $\neg x_i$ a receberem as cores de $V$ e de $F$ em alguma ordem, ou seja, a codificar uma atribuição de verdade consistente;
+\item para cada cláusula $(a\vee b\vee c)$, uma engrenagem de cinco vértices novos ligada aos três literais e ao vértice $V$. Quando cada literal tem a cor de $V$ ou a de $F$, a engrenagem admite 3-coloração se e somente se pelo menos um dos literais tem a cor de $V$.
+\end{itemize}
+O grafo tem $3+2\ell+5q$ vértices e $O(\ell+q)$ arestas e é construído em tempo linear. Se $\phi$ é satisfazível, uma atribuição que a satisfaz colore cada literal verdadeiro com a cor de $V$ e cada literal falso com a de $F$. Como toda cláusula contém um literal verdadeiro, cada engrenagem pode ser completada. Reciprocamente, uma 3-coloração de $G_\phi$ define a atribuição que torna verdadeiros os literais da cor de $V$. Ela é consistente pelos triângulos das variáveis e satisfaz cada cláusula pela propriedade da engrenagem. Logo, $\phi$ é satisfazível se e somente se $G_\phi$ é 3-colorível, e a 3-coloração é NP-completa.
+
+Para qualquer $k\ge 3$ fixo, a redução se estende acrescentando ao grafo $k-3$ vértices adjacentes entre si e a todos os demais. Eles exigem $k-3$ cores exclusivas. Já para $k=2$, basta testar se o grafo é bipartido, o que uma busca em largura faz em tempo $O(n+m)$ \cite[§22.2 e Problema~B-1]{cormen2012}. Calcular $\chi(G)$ é NP-difícil, pois conhecer seu valor resolve a versão de decisão por uma comparação com $k$.
+
+\subsection{Heurísticas e aproximação}
+Um algoritmo de aproximação roda em tempo polinomial e garante, em toda instância de minimização, uma solução de valor no máximo $\alpha$ vezes o ótimo, para algum fator $\alpha\ge1$ conhecido. A mesma garantia pode ser expressa como erro relativo de no máximo $\varepsilon=\alpha-1$ \cite[cap.~12]{horowitz1998}. Para a coloração, garantias desse tipo são improváveis. Um algoritmo polinomial com fator $\alpha<4/3$ usaria menos de quatro cores, isto é, no máximo três, em todo grafo 3-colorível, e decidiria a 3-coloração; portanto, ele só existe se $\Pclass=\NP$. Vale um resultado muito mais forte: para todo $\varepsilon>0$, aproximar $\chi(G)$ dentro do fator $n^{1-\varepsilon}$ é NP-difícil \cite{zuckerman2007}. Por isso, os três métodos construtivos deste trabalho são heurísticas, sem fator garantido. Para eles, mede-se a razão entre as cores usadas e o ótimo nas instâncias em que a busca exata o certificou. Essa razão descreve a qualidade observada em cada teste e não constitui garantia.
+
+O limite $\Delta+1$ das heurísticas gulosas pode ficar muito acima de $\chi(G)$. Considere o grafo bipartido com vértices $a_1,\ldots,a_t,b_1,\ldots,b_t$ e arestas $a_ib_j$ para todo $i\ne j$. Na ordem $a_1,b_1,a_2,b_2,\ldots$, o guloso atribui a cor $i$ ao par $\{a_i,b_i\}$ e usa $t=n/2$ cores, embora $\chi=2$ para $t\ge 2$, o que corresponde à razão $n/4$. A ordem dos vértices é, portanto, a principal decisão de projeto de uma heurística gulosa.
+
+\subsection{Algoritmos da literatura}\label{sec:literatura}
+\emph{Métodos exatos.} O backtracking para $k$ cores estende uma coloração parcial e desfaz a escolha quando encontra um conflito sem alternativa \cite[§7.4]{horowitz1998}. Sua árvore pode ter até $k^n$ folhas. O DSATUR exato usa a saturação, número de cores distintas já presentes na vizinhança, para escolher o próximo vértice \cite{brelaz1979}. Na busca com poda, uma coloração completa fornece um limite superior para descartar ramos que já exigem esse número de cores.
+
+\emph{Heurísticas construtivas.} As três heurísticas atribuem ao vértice escolhido a menor cor disponível. O guloso sequencial segue a ordem de entrada. Welsh--Powell processa os vértices em ordem decrescente de grau, definida antes da primeira atribuição \cite{welsh1967}. O DSATUR atualiza a escolha a cada passo e prioriza o vértice de maior saturação \cite{brelaz1979}. A comparação permite medir quanto uma ordem fixa por grau e uma ordem dinâmica economizam em cores e quanto custam em tempo.
+
+\emph{Outras abordagens.} Há métodos exatos com garantia de pior caso melhor que a do backtracking. Por inclusão--exclusão, $\chi(G)$ pode ser calculado em tempo $2^n n^{O(1)}$, com memória exponencial \cite{bjorklund2009}. Entre as heurísticas construtivas, o RLF completa uma classe de cor antes de iniciar a seguinte e, em geral, custa $O(n^3)$ \cite{leighton1979}. Em instâncias grandes, os melhores resultados conhecidos vêm de metaheurísticas, como os algoritmos evolutivos híbridos que combinam busca tabu com um operador de cruzamento especializado \cite{galinier1999}, linha depois desenvolvida em um algoritmo memético \cite{moalic2018}. Este trabalho se restringe à busca exata e às heurísticas construtivas, que correspondem às técnicas de backtracking, \emph{branch and bound} e algoritmos gulosos.
+
+\section{Metodologia}\label{sec:metodo}
+
+\subsection{Algoritmos implementados}
+Os cinco métodos operam sobre conjuntos de adjacência em Python. O guloso sequencial percorre os vértices pelo índice e atribui a menor cor ausente na vizinhança. Com esses conjuntos, percorrer as vizinhanças e procurar a primeira cor livre custa $O(n+m)$ em tempo esperado. Welsh--Powell acrescenta a ordenação por grau decrescente, com custo $O(n\log n+m)$. DSATUR escolhe o vértice de maior saturação, desempata pelo grau e, nesta implementação, varre todos os candidatos a cada passo, o que eleva o custo a $O(n^2+m)$. As três heurísticas respeitam o limite $\Delta+1$.
+
+O backtracking sequencial testa $k=1,2,\ldots$ e, para cada $k$, colore os vértices na ordem dos índices, desfazendo atribuições quando um vértice fica sem cor livre. Para não explorar permutações equivalentes de rótulos, um vértice só pode receber uma cor nova se ela for a próxima ainda não usada. O primeiro $k$ viável é $\chi(G)$, porque todos os valores menores foram refutados. No pior caso, a árvore para um valor $k$ tem até $k^n$ folhas.
+
+O DSATUR-B\&B segue o Algoritmo~\ref{alg:bb}. A coloração DSATUR inicial fornece o limite superior $U$, e uma clique construída gulosamente a partir dos dez vértices de maior grau fornece o limite inferior $L$. Se $L=U$, o ótimo está provado sem busca. Caso contrário, os vértices da clique recebem as cores $1,\ldots,L$. Isso não perde soluções: os rótulos de qualquer coloração podem ser permutados para coincidir nesses vértices. A busca então ramifica sobre o vértice livre de maior saturação, tenta as cores já usadas e no máximo uma nova e descarta todo ramo que já use $U$ cores. Cada coloração completa melhor atualiza $U$, e a busca termina quando $U=L$ ou quando a árvore se esgota. Como nas versões do DSATUR exato da literatura, $L$ é calculado só na raiz \cite{furini2017}; recalculá-lo nos nós, como propõe esse mesmo trabalho, fica fora do escopo.
+
+\begin{algorithm}[!t]
+\caption{DSATUR com \emph{branch and bound}, como implementado em \texttt{exatos.py}.}\label{alg:bb}
+\begin{algorithmic}[1]
+\Require grafo $G=(V,E)$ e prazo $T$
+\Ensure coloração com $U$ cores e indicação de prova de otimalidade
+\State $c^\ast\gets\textsc{Dsatur}(G)$;\quad $U\gets$ número de cores de $c^\ast$
+\State $K\gets\textsc{CliqueGulosa}(G)$;\quad $L\gets|K|$
+\If{$L=U$} \Return $(c^\ast,\text{ótimo})$ \EndIf
+\State fixe as cores $1,\ldots,L$ nos vértices de $K$
+\Procedure{Busca}{$c$, $u$}\Comment{$u$: cores usadas em $c$}
+  \If{prazo $T$ esgotado} interrompa sem prova \EndIf
+  \If{$u\ge U$ \textbf{ou} $U=L$} \Return \EndIf
+  \If{$c$ colore todo $V$} $c^\ast\gets c$;\ $U\gets u$; \Return \EndIf
+  \State $v\gets$ vértice livre de maior saturação, desempate pelo maior grau
+  \For{$i\gets 1$ \textbf{até} $\min(u+1,\,U-1)$}
+    \If{nenhum vizinho de $v$ tem a cor $i$}
+      \State $c(v)\gets i$;\ \Call{Busca}{$c$, $\max(u,i)$};\ desfaça $c(v)$
+    \EndIf
+  \EndFor
+\EndProcedure
+\State \Call{Busca}{$c$, $L$};\quad \Return $(c^\ast,\text{ótimo})$
+\end{algorithmic}
+\end{algorithm}
+
+Ambos os exatos podem percorrer árvores exponenciais. Um prazo encerra a exploração e devolve uma coloração viável identificada como sem prova: a melhor encontrada no DSATUR-B\&B ou a coloração DSATUR no backtracking. O relógio interno é consultado a cada 1.024 nós. No DSATUR-B\&B, os limites iniciais são calculados antes de o relógio começar a contar, mas entram no tempo medido da chamada.
+
+\subsection{Massas de teste}
+Para variar a densidade, adotou-se o modelo $G(n,p)$, em que cada aresta existe de forma independente com probabilidade $p$ \cite{gilbert1959}. Para avaliar o efeito de uma estrutura conhecida, foram gerados também grafos com partição plantada. Os vértices são distribuídos entre cinco ou dez classes de tamanhos iguais, com diferença máxima de um vértice, e as arestas são sorteadas somente entre classes distintas, com probabilidade $0{,}5$. Uma partição em $k$ classes garante $\chi(G)\le k$. A busca exata determina se é possível usar menos cores. Todas as instâncias derivam de sementes fixas registradas nos arquivos de resultados.
+
+\subsection{Protocolo experimental}
+No primeiro experimento, os dois métodos exatos recebem os mesmos grafos com $n$ de 10 a 100 em passos de 10, $p\in\{0{,}3;0{,}5;0{,}7\}$ e sementes de 0 a 4. Cada busca dispõe de 5\,s. Quando as cinco sementes de um tamanho terminam sem prova, a série daquele método naquela densidade é encerrada.
+
+O segundo experimento compara a qualidade com $n=30$ e $50$ e sementes de 0 a 9. Para cada tamanho, são usadas cinco probabilidades ($0{,}1$, $0{,}3$, $0{,}5$, $0{,}7$ e $0{,}9$) e as duas famílias plantadas. O DSATUR-B\&B dispõe de 10\,s por instância para obter a referência. Para cada heurística, a taxa de acerto divide o número de ótimos atingidos pelo de referências certificadas. A razão média dá o mesmo peso a cada grafo certificado e usa a razão individual $k_{\mathrm{heur}}/\chi(G)$.
+
+No terceiro experimento, as heurísticas são comparadas em $G(n,p)$ com 100, 200, 400, 600, 800 e 1.000 vértices, $p\in\{0{,}1;0{,}5\}$ e três sementes (0 a 2). Como o ótimo é inacessível nesses tamanhos, registram-se também a clique gulosa e $\Delta+1$, e os arquivos de resultados mostram que as 108 colorações ficaram entre esses limites.
+
+Os experimentos foram executados em sequência em um Intel Core i5-1335U, com Fedora 44 e Python 3.14.8. O relógio \texttt{perf\_counter} mede uma chamada de cada método por instância. A geração do grafo e a validação ficam fora do intervalo medido. Após cada chamada, são conferidos o vetor de cores, a ausência de conflitos nas arestas e, para os métodos exatos, a contagem declarada. A suíte de oito testes inclui casos de ótimo conhecido, a concordância entre os dois exatos em 45 grafos pequenos e o tratamento de referências sem prova.
+
+\section{Resultados}\label{sec:resultados}
+
+\subsection{Custo de certificar o número cromático}
+A Tabela~\ref{tab:exatos} apresenta o número de provas obtidas dentro do critério de parada de cada série. A última coluna restringe o DSATUR-B\&B aos grafos também usados pelo backtracking, o que separa o alcance de cada método do desempenho sobre entradas idênticas.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Ótimos certificados por execuções realizadas e maior tamanho testado. A última coluna usa apenas as instâncias comuns.}\label{tab:exatos}
+\begin{tabular}{crrrrc}\toprule
+& \multicolumn{2}{c}{Backtracking} & \multicolumn{2}{c}{DSATUR-B\&B} & DSATUR-B\&B \\
+$p$ & Provas & $n_{\max}$ & Provas & $n_{\max}$ & em comum \\\midrule
+0,3 & 15/25 & 50 & 38/45 & 90 & 25/25 \\
+0,5 & 15/20 & 40 & 30/35 & 70 & 20/20 \\
+0,7 & 14/20 & 40 & 29/35 & 70 & 20/20 \\
+\bottomrule\end{tabular}
+\end{table}
+
+Em 180 chamadas, o backtracking certificou 44 de 65 resultados e o DSATUR-B\&B, 97 de 115. Nas 21 e 18 chamadas interrompidas, respectivamente, o tempo mediano foi de 5,00\,s nos dois métodos, valor que mede o orçamento consumido. Entre as 65 instâncias comuns, o DSATUR-B\&B certificou as 21 que o backtracking deixou em aberto. Em 26 das 115 chamadas do DSATUR-B\&B, a clique inicial e a coloração heurística deram limites iguais e certificaram a resposta com zero nós de busca.
+
+A Figura~\ref{fig:exatos} mostra o crescimento do tempo médio; os valores citados a seguir são medianas, menos sensíveis às chamadas interrompidas. Em $p=0{,}5$, o tempo mediano do backtracking passou de 0,0590\,ms com 10 vértices para 3,52\,ms com 20 e 392\,ms com 30. Com 40 vértices, as cinco sementes esgotaram o prazo. O DSATUR-B\&B levou 0,151\,ms com 20 vértices e 184\,ms com 60, e esgotou o prazo nas cinco sementes com 70. Um ajuste linear do logaritmo das medianas nas séries totalmente certificadas, a partir de 20 vértices, indica que cada dez vértices a mais multiplicam o tempo do DSATUR-B\&B por aproximadamente 5,1, 6,6 e 6,0 nas densidades 0,3, 0,5 e 0,7. No backtracking, os dois saltos medidos em $p=0{,}5$ foram de aproximadamente 60 e 111 vezes.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{figuras/exp1_tempo.png}
+\caption{Tempo médio dos métodos exatos por tamanho e densidade, em escala logarítmica. As cruzes marcam tamanhos em que alguma semente esgotou o prazo de 5\,s; nesses pontos, a média é limitada pelo prazo.}\label{fig:exatos}
+\end{figure}
+
+\subsection{Qualidade das colorações}
+A Tabela~\ref{tab:qualidade} separa as famílias e os tamanhos. Na coluna de referências, o denominador inclui todos os grafos do grupo. Nas colunas das heurísticas, a razão 1 corresponde ao ótimo e o número entre parênteses indica em quantos grafos certificados o algoritmo o atingiu.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Referências certificadas e razão média entre cores usadas e ótimo. Entre parênteses, número de acertos.}\label{tab:qualidade}
+\begin{tabular}{lrrccc}\toprule
+Família & $n$ & Referências & Guloso & Welsh--Powell & DSATUR \\\midrule
+$G(n,p)$ & 30 & 50/50 & 1,242 (3) & 1,122 (17) & 1,035 (36) \\
+$G(n,p)$ & 50 & 50/50 & 1,337 (0) & 1,218 (2) & 1,086 (15) \\
+5 classes & 30 & 10/10 & 1,580 (0) & 1,340 (0) & 1,080 (6) \\
+5 classes & 50 & 10/10 & 2,020 (0) & 1,860 (0) & 1,060 (8) \\
+10 classes & 30 & 10/10 & 1,321 (0) & 1,121 (3) & 1,095 (6) \\
+10 classes & 50 & 10/10 & 1,385 (0) & 1,238 (0) & 1,169 (0) \\
+\bottomrule\end{tabular}
+\end{table}
+
+O exato certificou as 140 referências dentro do prazo. O excesso médio de cores sobre o ótimo foi de aproximadamente 37,2\% para o guloso, 23,3\% para Welsh--Powell e 7,2\% para DSATUR, e as taxas de acerto foram, respectivamente, 3/140, 22/140 e 71/140. Nos grafos aleatórios, DSATUR acertou todos os 20 casos com $p=0{,}1$, cinco dos 20 com $p=0{,}7$ e dez dos 20 com $p=0{,}9$. A relação entre densidade e acerto não foi monotônica nas sementes estudadas.
+
+\subsection{Escalabilidade das heurísticas}
+A Figura~\ref{fig:tempo} mostra o tempo médio por chamada. Para o maior tamanho, a Tabela~\ref{tab:escala} detalha também a variação entre as três sementes.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{figuras/exp3_tempo.png}
+\caption{Tempo médio das heurísticas em três sementes por tamanho e probabilidade. Os dois eixos usam escala logarítmica.}\label{fig:tempo}
+\end{figure}
+
+\begin{table}[htbp]
+\centering\small
+\caption{Colorações e tempos com 1.000 vértices. As faixas indicam o mínimo e o máximo observados nas três sementes.}\label{tab:escala}
+\begin{tabular}{clrrrr}\toprule
+ & & \multicolumn{2}{c}{Cores} & \multicolumn{2}{c}{Tempo (ms)} \\
+$p$ & Heurística & Média & Faixa & Mediana & Faixa \\\midrule
+0,1 & Guloso & 31,7 & 31--32 & 4,37 & 4,33--4,62 \\
+0,1 & Welsh--Powell & 29,3 & 29--30 & 5,24 & 5,14--5,34 \\
+0,1 & DSATUR & 26,3 & 26--27 & 56,7 & 55,6--56,9 \\
+0,5 & Guloso & 126,0 & 125--127 & 18,1 & 17,8--18,5 \\
+0,5 & Welsh--Powell & 122,0 & 122--122 & 20,3 & 19,6--20,3 \\
+0,5 & DSATUR & 116,0 & 115--117 & 81,1 & 80,2--84,8 \\
+\bottomrule\end{tabular}
+\end{table}
+
+Em $p=0{,}5$, o tempo mediano de DSATUR passou de 0,721\,ms com 100 vértices para 81,1\,ms com 1.000, e o do guloso, de 0,196 para 18,1\,ms. Com 1.000 vértices, a escolha dinâmica economizou dez cores em média e consumiu aproximadamente 4,5 vezes o tempo mediano do guloso. Na densidade menor ($p=0{,}1$), a diferença média caiu para aproximadamente 5,3 cores, enquanto a razão entre os tempos medianos subiu para aproximadamente 13. Nesses grafos, a clique gulosa teve em média 5,0 vértices com $p=0{,}1$ e 13,3 com $p=0{,}5$, e o limite $\Delta+1$ foi de 134,7 e 553,0, respectivamente.
+
+\section{Análise dos resultados}\label{sec:analise}
+\emph{Prova de otimalidade.} O crescimento da Figura~\ref{fig:exatos} é compatível com o comportamento exponencial previsto: cada dez vértices a mais multiplicam o tempo do DSATUR-B\&B por aproximadamente seis. O alcance prático depende, portanto, da base da exponencial, e é nela que a ordem de escolha faz diferença. Em $n=30$ e $p=0{,}5$, ambas as buscas certificaram as cinco sementes. A mediana de nós visitados caiu de 209.517 no backtracking para 33 no DSATUR-B\&B, e o tempo mediano, de 392 para 0,429\,ms. O ganho combina a ordenação por saturação, a solução inicial, a clique e a poda, e o desenho experimental mede o efeito conjunto desses mecanismos. A poda não altera o pior caso, mas reduz muito o número de nós explorados.
+
+\emph{Construir versus provar.} O segundo experimento permite comparar diretamente esses dois custos. Nos mesmos dez grafos $G(n,p)$ com $n=50$ e $p=0{,}5$, o DSATUR heurístico levou 0,216\,ms de mediana e usou 10,8 cores em média. O DSATUR-B\&B levou 35,7\,ms de mediana e certificou um ótimo médio de 9,7 cores. O guloso usou 13,3 cores em média, com tempo mediano de 0,0635\,ms. Economizar 1,1 cor em média em relação ao DSATUR custou aproximadamente 166 vezes o seu tempo mediano. Já a economia de 2,5 cores do DSATUR em relação ao guloso custou aproximadamente 3,4 vezes o tempo deste.
+
+\emph{Ordem dos vértices.} A diferença entre as heurísticas é consistente com a ordem como decisão central. O guloso sequencial, que ignora a estrutura do grafo, teve o maior excesso em todas as famílias. Sua razão média nos grafos $G(n,p)$ cresceu de 1,242 para 1,337 entre 30 e 50 vértices. Welsh--Powell melhorou o resultado com uma ordenação estática por grau, e DSATUR, ao atualizar a ordem a cada passo, ficou a aproximadamente 7,2\% do ótimo em média. A estrutura plantada acentuou essas diferenças. Com 50 vértices e cinco classes, o guloso empregou em média 2,020 vezes o ótimo, e DSATUR, 1,060 vezes. Com dez classes plantadas e 50 vértices, nenhuma heurística atingiu o ótimo em qualquer das dez sementes.
+
+\emph{Grafos grandes.} Nos grafos de 1.000 vértices, manter a ordem natural foi mais rápido nos dois grupos. Selecionar por saturação a cada passo tem custo quadrático nesta implementação, enquanto o guloso apenas percorre as adjacências. Com probabilidade de aresta fixa, o número esperado de arestas também cresce quadraticamente com $n$, de modo que as curvas refletem tanto o trabalho de escolher vértices quanto o de examinar vizinhanças. A qualidade dessas colorações só pode ser avaliada por limites. Em $p=0{,}5$, o intervalo conhecido para $\chi(G)$ vai da clique gulosa, com 13,3 vértices em média, às 116 cores do DSATUR. Esse intervalo é amplo demais para estimar o excesso de cores do DSATUR. Como referência externa, há uma coloração publicada com 82 cores para DSJC1000.5, outra instância com mil vértices e densidade semelhante \cite{moalic2018}. Uma comparação direta entre os algoritmos exigiria executá-los no mesmo grafo.
+
+\emph{Vantagens e limitações.} A Tabela~\ref{tab:sintese} resume o que os experimentos mostraram sobre cada método.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Vantagens e limitações observadas em cada método.}\label{tab:sintese}
+\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}\toprule
+Método & Vantagens & Limitações \\\midrule
+Backtracking & Simples e sem dependência de heurísticas; prova o ótimo ao refutar cada $k$ menor. & Em $p=0{,}5$, o tempo cresceu aproximadamente 60 e 111 vezes a cada dez vértices; não certificou nenhum grafo de 40 vértices com $p\ge0{,}5$ em 5\,s. \\
+DSATUR-B\&B & Certificou as 65 instâncias comuns e todas as 140 referências; em 26 chamadas, provou o ótimo sem busca. & Continua exponencial (aproximadamente seis vezes a cada dez vértices); seu limite inferior, a clique gulosa calculada só na raiz, ficou longe das colorações nos grafos de 1.000 vértices (13,3 contra 116 cores em $p=0{,}5$). \\
+Guloso & O mais rápido: 18,1\,ms com 1.000 vértices; implementação trivial. & Maior excesso (aproximadamente 37,2\% em média); a ordem fixa pode levar a $n/2$ cores num grafo bipartido. \\
+Welsh--Powell & Custo próximo ao do guloso, com aproximadamente 23,3\% de excesso médio. & Ordem estática: não reage às cores já atribuídas; atingiu o ótimo em 22 de 140 casos. \\
+DSATUR & Menor excesso (aproximadamente 7,2\%) e 71 ótimos em 140; 10 cores a menos que o guloso com 1.000 vértices. & Seleção quadrática nesta implementação: aproximadamente 4,5 a 13 vezes o tempo do guloso com 1.000 vértices. \\
+\bottomrule\end{tabularx}
+\end{table}
+
+\emph{Limitações do estudo.} Cada configuração foi medida com uma única chamada e, no terceiro experimento, com três sementes, o que limita a precisão dos tempos absolutos. Todos os grafos foram gerados aleatoriamente. O alcance observado para a busca exata depende das famílias testadas, da implementação em Python e do prazo de cinco segundos.
+
+\section{Conclusão}\label{sec:conclusao}
+Decidir se um grafo admite três cores é NP-completo, e aproximar $\chi(G)$ com fator garantido também é difícil. Quando é preciso certificar o mínimo de cores, o DSATUR-B\&B foi a melhor escolha entre os métodos testados: certificou as 65 instâncias comuns e alcançou tamanhos maiores nas três densidades, mas seu tempo também cresceu exponencialmente, e as primeiras interrupções ocorreram entre 60 e 80 vértices, conforme a densidade. Quando basta produzir uma coloração, DSATUR apresentou o menor excesso médio nas 140 instâncias com ótimo conhecido, ao custo de uma seleção quadrática. Nos grafos de 1.000 vértices, Welsh--Powell ocupou uma posição intermediária entre o custo da ordem natural e a economia de cores da ordenação dinâmica. A escolha prática depende de quanto custa uma cor adicional na aplicação e do tempo disponível para evitá-la.
+
+Como extensão, recalcular o limite inferior nos nós da árvore \cite{furini2017} permitiria medir se a poda adicional compensa o custo por nó. Executar as heurísticas em instâncias públicas como DSJC1000.5 permitiria comparar o número de cores diretamente com resultados publicados.
+
+\bibliographystyle{sbc}
+\bibliography{bibliografia}
+
+\appendix
+\section{Código-fonte}\label{sec:anexo}
+O código completo, os testes e os dados da rodada usada neste artigo estão no repositório \url{https://github.com/eronarthurdasilva/coloracao-grafos}, que também traz este texto em \texttt{relatorio/}. A implementação usa apenas a biblioteca padrão do Python; \texttt{pandas} e \texttt{matplotlib} servem só para os resumos e gráficos. A Tabela~\ref{tab:arquivos} indica onde está cada parte.
+
+\begin{table}[htbp]
+\centering\footnotesize
+\caption{Organização do repositório.}\label{tab:arquivos}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash\hsize=1.05\hsize}X>{\raggedright\arraybackslash\hsize=.95\hsize}X@{}}\toprule
+Arquivo & Conteúdo \\\midrule
+\texttt{coloracao/heuristicas.py} & Guloso sequencial, Welsh--Powell e DSATUR \\
+\texttt{coloracao/exatos.py} & Backtracking sequencial e DSATUR-B\&B (Algoritmo~\ref{alg:bb}) \\
+\texttt{coloracao/limites.py} & Clique gulosa (limite inferior) e $\Delta+1$ (limite superior) \\
+\texttt{coloracao/validacao.py} & Verificador de colorações, usado nos testes e após cada chamada \\
+\texttt{coloracao/geradores.py} & Grafos $G(n,p)$ e partições plantadas com semente fixa \\
+\texttt{coloracao/grafo.py}, \texttt{coloracao/medicao.py} & Lista de adjacência com conjuntos e cronômetro \\
+\texttt{experimentos/exp1\_exatos.py}, \texttt{exp2\_qualidade.py}, \texttt{exp3\_escalabilidade.py} & Grades dos três experimentos (Seção~\ref{sec:metodo}) \\
+\texttt{experimentos/gerar\_graficos.py} & Resumos em CSV e figuras \\
+\texttt{testes/} & Oito testes de corretude, concordância entre os exatos e resumo de qualidade \\
+\texttt{resultados/completa-2026-11-26/} & CSVs brutos, resumos e figuras usados nas tabelas \\\bottomrule
+\end{tabularx}
+\end{table}
+
+Na raiz do repositório, os comandos abaixo instalam as dependências, executam os testes e os experimentos e gravam os resultados em \texttt{resultados/}.
+\begin{Verbatim}[fontsize=\small]
+python -m pip install -r requirements.txt
+python -m unittest discover -s testes -t . -v
+python -m experimentos.exp1_exatos
+python -m experimentos.exp2_qualidade
+python -m experimentos.exp3_escalabilidade
+python -m experimentos.gerar_graficos
+\end{Verbatim}
+
+A função abaixo, de \texttt{coloracao/validacao.py}, verifica se o vetor representa uma coloração própria. Para aceitar o vetor como certificado de $(G,k)$, verifica-se também se há no máximo $k$ cores distintas. O teste completo combina as duas condições.
+\begin{Verbatim}[fontsize=\small]
+coloracao_valida(g, cores) and contar_cores(cores) <= k
+\end{Verbatim}
+\begin{Verbatim}[fontsize=\small,numbers=left,xleftmargin=2em]
+def coloracao_valida(g: Grafo, cores: List[int]) -> bool:
+    if len(cores) != g.n:
+        return False
+    if any(type(c) is not int or c < 0 for c in cores):
+        return False
+    for u, v in g.arestas():
+        if cores[u] == cores[v]:
+            return False
+    return True
+\end{Verbatim}
+\end{document}
