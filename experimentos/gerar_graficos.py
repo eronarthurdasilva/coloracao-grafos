@@ -54,11 +54,6 @@ def _ler(nome: str):
 
 
 def _salvar(fig, nome: str) -> None:
-    for eixo in fig.axes:  # o nome no CSV usa hífen; o texto do artigo usa travessão
-        legenda = eixo.get_legend()
-        if legenda is not None:
-            for texto in legenda.get_texts():
-                texto.set_text(texto.get_text().replace("Welsh-Powell", "Welsh–Powell"))
     fig.tight_layout()
     fig.savefig(os.path.join(PASTA_RESULTADOS, nome), dpi=160)
     plt.close(fig)
